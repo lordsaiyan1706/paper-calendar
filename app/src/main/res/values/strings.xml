@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Paper Calendar</string>
+    <string name="widget_small_description">A small vintage paper calendar</string>
+    <string name="widget_medium_description">Monthly paper calendar with wax seal</string>
+    <string name="widget_large_description">Paper calendar with your upcoming events</string>
+    <string name="widget_description_month">Paper calendar, %1$s</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="back_to_today">Back to this month</string>
+    <string name="note_connect">Connect your calendar</string>
+    <string name="note_reconnect">Tap to reconnect</string>
+    <string name="agenda_empty">Nothing planned</string>
+    <plurals name="events_count">
+        <item quantity="one">, %d event</item>
+        <item quantity="other">, %d events</item>
+    </plurals>
+</resources>
