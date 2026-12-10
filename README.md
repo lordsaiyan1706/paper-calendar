@@ -106,6 +106,9 @@ Launcher details that were taken into account:
 
 ## Project layout
 
+Diagrams of the components, widget rendering, sync, journal flow and data model are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ```
 app/src/main/java/com/papercalendar/
 ├── render/      PaperRenderer (layout + composition), PaperSurface (sheet, tear, grain),
