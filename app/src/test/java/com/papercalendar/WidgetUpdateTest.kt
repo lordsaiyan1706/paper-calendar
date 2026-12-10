@@ -70,5 +70,23 @@ class WidgetUpdateTest {
         assertTrue(root.findViewById<View>(R.id.agenda_0).hasOnClickListeners())
     }
 
+    @Test fun `journal page from a month ago appears as a tappable memory`() = runBlocking {
+        val today = java.time.LocalDate.now()
+        app.graph.journal.save(
+            com.papercalendar.model.JournalEntry(today.minusMonths(1), listOf("Long walk by the river", "", ""), null)
+        )
+        val shadow = shadowOf(AppWidgetManager.getInstance(app))
+        val id = shadow.createWidget(LargePaperWidget::class.java, R.layout.widget_loading)
+        AppWidgetManager.getInstance(app).updateAppWidgetOptions(id, Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 400)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 460); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 560)
+        })
+        WidgetUpdater.update(app, intArrayOf(id))
+        val root = shadow.getViewFor(id)
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.memory_zone).visibility)
+        assertTrue(root.findViewById<View>(R.id.memory_hit).hasOnClickListeners())
+        assertTrue(root.findViewById<View>(R.id.memory_zone).paddingTop > root.findViewById<View>(R.id.grid_zone).paddingTop)
+    }
+
     private fun resources(name: String) = app.resources.getIdentifier(name, "id", app.packageName)
 }

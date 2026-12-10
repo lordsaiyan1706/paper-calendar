@@ -32,8 +32,14 @@ object CalendarIntents {
     /** Opens one event. Google's htmlLink is handled by the Google Calendar app (browser as fallback). */
     fun openEvent(context: Context, event: CalendarEvent): Intent {
         val link = event.htmlLink ?: return openDate(context, event.start.atZone(ZoneId.systemDefault()).toLocalDate())
-        return preferGoogle(context, Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
+        if (link.startsWith("content://")) {
+            // A phone-calendar event: tell the calendar app which occurrence was tapped.
+            intent.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.start.toEpochMilli())
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.end.toEpochMilli())
+                .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, event.allDay)
+        }
+        return preferGoogle(context, intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     fun newEvent(context: Context, date: LocalDate): Intent {

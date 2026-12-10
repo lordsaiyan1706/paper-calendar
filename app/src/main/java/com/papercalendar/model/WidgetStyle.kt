@@ -59,6 +59,10 @@ data class WidgetStyle(
     val showYear: Boolean = false,
     val showEventIndicators: Boolean = true,
     val showAgenda: Boolean = true,
+    /** Small ink star (or mood seal) beside dates that have a journal page. */
+    val showJournalMarks: Boolean = true,
+    /** "A month ago…" line on the large widget. */
+    val showMemories: Boolean = true,
     /** 0f = smooth paper, 1f = heavily textured. Default mirrors the reference photograph. */
     val textureIntensity: Float = 0.55f,
 )

@@ -11,6 +11,11 @@
     <string name="note_connect">Connect your calendar</string>
     <string name="note_reconnect">Tap to reconnect</string>
     <string name="agenda_empty">Nothing planned</string>
+    <string name="note_allow_calendar">Allow calendar access</string>
+    <string name="has_journal">, journal written</string>
+    <string name="reminder_channel">Evening journal</string>
+    <string name="reminder_title">What went well today?</string>
+    <string name="reminder_text">Three small things, written on paper.</string>
     <plurals name="events_count">
         <item quantity="one">, %d event</item>
         <item quantity="other">, %d events</item>

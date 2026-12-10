@@ -49,9 +49,19 @@ class DaySheetPreviewTest {
 
     @Test fun daySheet() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val day = java.time.LocalDate.now()
+        kotlinx.coroutines.runBlocking {
+            (ctx as PaperCalendarApp).graph.journal.save(
+                com.papercalendar.model.JournalEntry(day, listOf("Morning chai on the porch", "Call with Maa", ""), com.papercalendar.model.Mood.CONTENT)
+            )
+        }
         ActivityScenario.launch<DayEventsActivity>(
-            Intent(ctx, DayEventsActivity::class.java).setData(Uri.parse("papercalendar://day/2026-12-09"))
+            Intent(ctx, DayEventsActivity::class.java).setData(Uri.parse("papercalendar://day/$day"))
         ).use {
+            repeat(10) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+                Thread.sleep(100)
+            }
             compose.waitForIdle()
             var bmp: Bitmap? = null
             it.onActivity { a -> bmp = drawView(a.window.decorView) }

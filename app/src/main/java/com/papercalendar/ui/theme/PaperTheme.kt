@@ -53,6 +53,7 @@ object Paper {
     val Allura = FontFamily(Font(R.font.allura_regular))
     val Parisienne = FontFamily(Font(R.font.parisienne_regular))
     val GreatVibes = FontFamily(Font(R.font.great_vibes_regular))
+    val Hand = FontFamily(Font(R.font.caveat_medium))
 
     fun heading(f: HeadingFont) = when (f) {
         HeadingFont.BODONI_MODA -> Bodoni

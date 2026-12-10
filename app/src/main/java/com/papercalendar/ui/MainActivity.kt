@@ -53,6 +53,9 @@ import com.papercalendar.ui.theme.Paper
 import com.papercalendar.ui.theme.PaperSheet
 import com.papercalendar.ui.theme.PaperTheme
 import com.papercalendar.widget.MediumPaperWidget
+import com.papercalendar.journal.ReminderScheduler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import java.text.DateFormat
 import java.util.Date
 
@@ -82,7 +85,18 @@ private fun SettingsScreen(vm: MainViewModel, onDone: (() -> Unit)?) {
     val previewSize by vm.previewSize.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val stats by vm.journalStats.collectAsStateWithLifecycle()
+    val reminder by vm.reminder.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onCalendarPermission(it) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        vm.setReminder(enabled = granted)
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) vm.exportPdf(uri)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshPermission() }
 
     val consentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         vm.onConsentResult(it.data)
@@ -119,20 +133,70 @@ private fun SettingsScreen(vm: MainViewModel, onDone: (() -> Unit)?) {
 
         PaperSheet(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 30.dp)) {
-                Section("Google Calendar")
-                if (!account.connected) {
+                Section("Journal")
+                JournalSummary(stats)
+                Spacer(Modifier.height(12.dp))
+                Row {
+                    InkButton(if (stats.writtenToday) "Open today's page" else "Write today's page") {
+                        context.startActivity(
+                            Intent(context, DayEventsActivity::class.java)
+                                .setData(android.net.Uri.parse("papercalendar://day/${java.time.LocalDate.now()}"))
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    InkButton("Export PDF", quiet = true, enabled = !busy) {
+                        exportLauncher.launch("Gratitude journal ${java.time.LocalDate.now()}.pdf")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Toggle("Evening reminder", reminder.enabled) { on ->
+                    if (on && !ReminderScheduler.canNotify(context) && android.os.Build.VERSION.SDK_INT >= 33) {
+                        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else vm.setReminder(on)
+                }
+                if (reminder.enabled) {
+                    val time = java.time.LocalTime.of(reminder.minuteOfDay / 60, reminder.minuteOfDay % 60)
+                    val label = time.format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+                    Text(
+                        "Remind me at $label  ·  change",
+                        style = Paper.Small.copy(color = Paper.Accent),
+                        modifier = Modifier.clickable {
+                            android.app.TimePickerDialog(
+                                context, { _, h, m -> vm.setReminder(true, h * 60 + m) },
+                                time.hour, time.minute, android.text.format.DateFormat.is24HourFormat(context),
+                            ).show()
+                        }.padding(vertical = 4.dp),
+                    )
+                    Text("Skipped on days you've already written.", style = Paper.Small.copy(fontSize = 11.sp))
+                }
+
+                Section("Calendar")
+                FlowRow {
+                    CalendarSource.entries.forEach { src ->
+                        InkChip(src.label, account.source == src) { vm.setSource(src) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                if (account.source == CalendarSource.DEVICE) {
+                    if (!account.connected) {
+                        Text(
+                            "Shows every calendar already on this phone – Google Calendar included. Read-only, no sign-in.",
+                            style = Paper.Body,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        InkButton("Allow calendar access") { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
+                    } else {
+                        Text(syncStatus(account), style = Paper.Small)
+                        Spacer(Modifier.height(10.dp))
+                        InkButton("Refresh now") { vm.refresh() }
+                    }
+                } else if (!account.connected) {
                     Text("Show your real events on the paper. Read-only access – nothing is ever changed.", style = Paper.Body)
                     Spacer(Modifier.height(12.dp))
                     InkButton(if (busy) "Connecting…" else "Connect Google Calendar", enabled = !busy) { vm.connect() }
                 } else {
                     Text(account.email ?: "Connected", style = Paper.Body.copy(fontFamily = Paper.LoraMedium))
-                    val status = when (account.problem) {
-                        SyncProblem.AUTH_REQUIRED -> "Access expired – please reconnect"
-                        SyncProblem.NETWORK -> "Offline – showing saved events"
-                        SyncProblem.SERVER -> "Google Calendar had a problem – will retry"
-                        SyncProblem.NONE -> if (account.lastSyncMillis > 0) "Synced " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(account.lastSyncMillis)) else "Syncing…"
-                    }
-                    Text(status, style = Paper.Small)
+                    Text(syncStatus(account), style = Paper.Small)
                     Spacer(Modifier.height(12.dp))
                     Row {
                         if (account.problem == SyncProblem.AUTH_REQUIRED) InkButton("Reconnect") { vm.connect() }
@@ -140,18 +204,18 @@ private fun SettingsScreen(vm: MainViewModel, onDone: (() -> Unit)?) {
                         Spacer(Modifier.width(12.dp))
                         InkButton("Disconnect", quiet = true, enabled = !busy) { vm.disconnect() }
                     }
-                    if (calendars.isNotEmpty()) {
-                        Spacer(Modifier.height(16.dp))
-                        Text("CALENDARS", style = Paper.Label.copy(fontSize = 10.sp))
-                        calendars.forEach { cal ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { vm.setCalendarSelected(cal.id, !cal.selected) }.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                InkCheck(cal.selected, cal.colorHex)
-                                Spacer(Modifier.width(12.dp))
-                                Text(cal.name, style = Paper.Body)
-                            }
+                }
+                if (account.connected && calendars.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("CALENDARS", style = Paper.Label.copy(fontSize = 10.sp))
+                    calendars.forEach { cal ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.setCalendarSelected(cal.id, !cal.selected) }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            InkCheck(cal.selected, cal.colorHex)
+                            Spacer(Modifier.width(12.dp))
+                            Text(cal.name, style = Paper.Body)
                         }
                     }
                 }
@@ -160,7 +224,7 @@ private fun SettingsScreen(vm: MainViewModel, onDone: (() -> Unit)?) {
                 }
 
                 Section("Paper")
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                FlowRow {
                     PaperStyle.entries.forEach { p ->
                         Swatch(Color(PaperPalette.of(p).base), p.label, style.paper == p) { vm.updateStyle { it.copy(paper = p) } }
                     }
@@ -173,7 +237,7 @@ private fun SettingsScreen(vm: MainViewModel, onDone: (() -> Unit)?) {
                 )
 
                 Section("Wax seal")
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                FlowRow {
                     SealColor.entries.forEach { s ->
                         val c = PaperPalette.seal(s)?.let { Color(it) } ?: Color.Transparent
                         Swatch(c, s.label, style.seal == s, dashed = s == SealColor.NONE) { vm.updateStyle { it.copy(seal = s) } }
@@ -220,6 +284,8 @@ private fun SettingsScreen(vm: MainViewModel, onDone: (() -> Unit)?) {
                 Toggle("Year", style.showYear) { v -> vm.updateStyle { it.copy(showYear = v) } }
                 Toggle("Event marks", style.showEventIndicators) { v -> vm.updateStyle { it.copy(showEventIndicators = v) } }
                 Toggle("Upcoming agenda (large size)", style.showAgenda) { v -> vm.updateStyle { it.copy(showAgenda = v) } }
+                Toggle("Journal marks on dates", style.showJournalMarks) { v -> vm.updateStyle { it.copy(showJournalMarks = v) } }
+                Toggle("\"A month ago\" memories (large size)", style.showMemories) { v -> vm.updateStyle { it.copy(showMemories = v) } }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -234,6 +300,33 @@ private fun SettingsScreen(vm: MainViewModel, onDone: (() -> Unit)?) {
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+private fun syncStatus(account: com.papercalendar.data.settings.AccountState): String = when (account.problem) {
+    SyncProblem.AUTH_REQUIRED -> "Access expired – please reconnect"
+    SyncProblem.PERMISSION_REQUIRED -> "Calendar access was turned off"
+    SyncProblem.NETWORK -> "Offline – showing saved events"
+    SyncProblem.SERVER -> "Google Calendar had a problem – will retry"
+    SyncProblem.NONE -> if (account.lastSyncMillis > 0) "Synced " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(account.lastSyncMillis)) else "Syncing…"
+}
+
+@Composable
+private fun JournalSummary(stats: com.papercalendar.data.JournalStats) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(stats.streak.toString(), style = Paper.Title.copy(fontSize = 44.sp, lineHeight = 44.sp))
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(if (stats.streak == 1) "day of gratitude" else "days of gratitude", style = Paper.Script.copy(fontSize = 26.sp))
+            Text(
+                when {
+                    stats.total == 0 -> "Tap a date on the widget to start."
+                    !stats.writtenToday && stats.streak > 0 -> "Write today to keep it going · ${stats.total} pages"
+                    else -> "${stats.total} pages written"
+                },
+                style = Paper.Small,
+            )
+        }
     }
 }
 

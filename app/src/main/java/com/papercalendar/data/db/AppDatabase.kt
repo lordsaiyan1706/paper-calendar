@@ -1,6 +1,7 @@
 package com.papercalendar.data.db
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -101,10 +102,52 @@ interface EventDao {
     suspend fun clear()
 }
 
-@Database(entities = [CalendarEntity::class, EventEntity::class], version = 1, exportSchema = true)
+/** One journal page per day. Stays on the device – it is never synced anywhere. */
+@Entity(tableName = "journal")
+data class JournalEntity(
+    @PrimaryKey val epochDay: Long,
+    val gratitude1: String,
+    val gratitude2: String,
+    val gratitude3: String,
+    /** Mood enum name, or null. */
+    val mood: String?,
+    val updatedAt: Long,
+)
+
+@Dao
+interface JournalDao {
+    @Query("SELECT * FROM journal WHERE epochDay = :day")
+    suspend fun get(day: Long): JournalEntity?
+
+    @Query("SELECT * FROM journal WHERE epochDay = :day")
+    fun observe(day: Long): Flow<JournalEntity?>
+
+    @Query("SELECT * FROM journal WHERE epochDay BETWEEN :from AND :to ORDER BY epochDay")
+    suspend fun between(from: Long, to: Long): List<JournalEntity>
+
+    @Query("SELECT * FROM journal ORDER BY epochDay")
+    suspend fun all(): List<JournalEntity>
+
+    @Query("SELECT epochDay FROM journal WHERE gratitude1 != '' OR gratitude2 != '' OR gratitude3 != '' ORDER BY epochDay DESC")
+    fun observeGratitudeDays(): Flow<List<Long>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: JournalEntity)
+
+    @Query("DELETE FROM journal WHERE epochDay = :day")
+    suspend fun delete(day: Long)
+}
+
+@Database(
+    entities = [CalendarEntity::class, EventEntity::class, JournalEntity::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun calendars(): CalendarDao
     abstract fun events(): EventDao
+    abstract fun journal(): JournalDao
 
     companion object {
         fun create(context: Context): AppDatabase =

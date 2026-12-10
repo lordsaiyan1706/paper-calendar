@@ -10,6 +10,8 @@ import android.text.TextPaint
 import android.text.TextUtils
 import com.papercalendar.calendar.MonthGrid
 import com.papercalendar.model.EventMarker
+import com.papercalendar.model.Memory
+import com.papercalendar.model.Mood
 import com.papercalendar.model.SealColor
 import com.papercalendar.model.TodayMarking
 import com.papercalendar.model.WidgetStyle
@@ -46,6 +48,10 @@ data class RenderSpec(
     val style: WidgetStyle,
     val eventCounts: Map<LocalDate, Int> = emptyMap(),
     val agenda: List<AgendaLine> = emptyList(),
+    /** Days with a journal page, and the mood stamped on each (null = no mood). */
+    val journal: Map<LocalDate, Mood?> = emptyMap(),
+    /** "A month ago…" line on the large widget. */
+    val memory: Memory? = null,
     /** Small pencilled note in the agenda area, e.g. "Reconnect Google Calendar". */
     val note: String? = null,
     /** Shown in the agenda area when there are no events. */
@@ -71,6 +77,8 @@ data class HitLayout(
     val agendaRows: Int,
     /** Area of the pencilled note (e.g. "connect Google Calendar") when shown instead of events. */
     val noteArea: RectF? = null,
+    /** The "A month ago" line, tappable to reopen that page. */
+    val memoryArea: RectF? = null,
 )
 
 class RenderResult(val bitmap: Bitmap, val layout: HitLayout)
@@ -158,7 +166,9 @@ class PaperRenderer(context: Context) {
             val rowMinU = 24f; val rowNatU = 27f; val rowMaxU = 37f
             val agendaHeadU = 18f; val slotU = 21f
             val minAgendaSlots = if (showAgenda) 2 else 0
-            val naturalU = fixedU + grid.rows * rowNatU + (if (showAgenda) agendaHeadU + minAgendaSlots * slotU else 0f)
+            val memory = spec.memory?.takeIf { showAgenda && ws.showMemories }
+            val memoryU = if (memory != null) 26f else 0f
+            val naturalU = fixedU + grid.rows * rowNatU + memoryU + (if (showAgenda) agendaHeadU + minAgendaSlots * slotU else 0f)
 
             // Fit: paper width from the widget width, shrink uniformly if too tall.
             val availW = W - 2 * margin
@@ -263,6 +273,12 @@ class PaperRenderer(context: Context) {
                 agendaRows = drawAgenda(c, rect, slots, slotU * u, u)
                 if (agendaRows > 0) agendaRect = RectF(rect.left, rect.top, rect.right, rect.top + agendaRows * slotU * u)
                 else noteArea = RectF(rect.left, rect.top, rect.right, rect.top + slotU * u * 1.2f)
+                y = rect.bottom
+            }
+            var memoryArea: RectF? = null
+            if (memory != null) {
+                memoryArea = RectF(gridLeft, y, gridRight, y + memoryU * u)
+                drawMemory(c, memoryArea, memory, u)
             }
 
             surface.drawFinish(c, palette, ws.textureIntensity)
@@ -273,7 +289,7 @@ class PaperRenderer(context: Context) {
 
             return HitLayout(
                 width = W.toInt(), height = H.toInt(), header = headerRect, navFraction = navFraction,
-                grid = gridRect, rows = grid.rows, agenda = agendaRect, agendaRows = agendaRows, noteArea = noteArea,
+                grid = gridRect, rows = grid.rows, agenda = agendaRect, agendaRows = agendaRows, noteArea = noteArea, memoryArea = memoryArea,
             )
         }
 
@@ -317,7 +333,16 @@ class PaperRenderer(context: Context) {
                     }
                 }
                 numberPaint.color = palette.ink.withAlpha(fade)
-                c.drawText(cell.date.dayOfMonth.toString(), cx, baseline, numberPaint)
+                val label = cell.date.dayOfMonth.toString()
+                c.drawText(label, cx, baseline, numberPaint)
+
+                if (ws.showJournalMarks && spec.journal.containsKey(cell.date)) {
+                    val mx = cx + numberPaint.measureText(label) / 2f + size * 0.2f
+                    val my = baseline - cap - size * 0.02f
+                    val mood = spec.journal[cell.date]
+                    if (mood != null) InkMarks.waxDot(c, mx, my, max(1.2f, size * 0.15f), mood.color.withAlpha(fade))
+                    else InkMarks.star(c, mx, my, size * 0.17f, max(0.5f, size * 0.045f), palette.accent.withAlpha(fade), rnd)
+                }
 
                 if (indicators) {
                     val count = spec.eventCounts[cell.date] ?: 0
@@ -344,6 +369,20 @@ class PaperRenderer(context: Context) {
             InkMarks.rule(c, l + 4f * u, cx - tw / 2f - 6f * u, y, 0.55f * u, ruleColor, rnd)
             InkMarks.rule(c, cx + tw / 2f + 6f * u, r - 4f * u, y, 0.55f * u, ruleColor, rnd)
             labelPaint.letterSpacing = 0.12f
+        }
+
+        private fun drawMemory(c: Canvas, area: RectF, memory: Memory, u: Float) {
+            val label = TextPaint(labelPaint).apply {
+                textAlign = Paint.Align.LEFT; textSize = 5.8f * u; color = palette.accent; letterSpacing = 0.24f
+            }
+            val hand = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                typeface = fonts.handwriting(); textSize = 12.5f * u; color = palette.ink.withAlpha(0.85f)
+            }
+            val top = area.top + 4f * u
+            InkMarks.star(c, area.left + 2.2f * u, top + 0.2f * u, 2.1f * u, 0.45f * u, palette.accent, Random(seed * 7))
+            c.drawText(memory.label.uppercase(spec.locale), area.left + 6f * u, top + 2f * u, label)
+            val text = TextUtils.ellipsize("\u201C" + memory.text + "\u201D", hand, area.width() - 6f * u, TextUtils.TruncateAt.END).toString()
+            c.drawText(text, area.left + 6f * u, top + 16f * u, hand)
         }
 
         /** Returns the number of event rows drawn (= tappable rows). */

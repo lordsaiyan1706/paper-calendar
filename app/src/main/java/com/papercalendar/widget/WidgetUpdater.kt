@@ -16,6 +16,7 @@ import android.widget.RemoteViews
 import com.papercalendar.R
 import com.papercalendar.data.settings.SyncProblem
 import com.papercalendar.graph
+import com.papercalendar.model.CalendarSource
 import com.papercalendar.render.HitLayout
 import com.papercalendar.render.RenderSpec
 import com.papercalendar.render.SizeClass
@@ -61,16 +62,19 @@ object WidgetUpdater {
             val size = sizeDp(context, mgr.getAppWidgetOptions(id), fallback)
             val wPx = (size.width * dm.density).toInt()
             val hPx = (size.height * dm.density).toInt()
-            val content = WidgetContent.load(context, graph.events, month, today)
+            val content = WidgetContent.load(context, graph.events, month, today, graph.journal)
             val note = when {
-                !account.connected -> context.getString(R.string.note_connect)
+                account.source == CalendarSource.DEVICE && !graph.device.hasPermission() -> context.getString(R.string.note_allow_calendar)
+                account.source == CalendarSource.GOOGLE && !account.connected -> context.getString(R.string.note_connect)
                 account.problem == SyncProblem.AUTH_REQUIRED -> context.getString(R.string.note_reconnect)
                 else -> null
             }
+            val calendarReady = note == null || account.problem == SyncProblem.AUTH_REQUIRED
             val spec = RenderSpec(
                 widthPx = wPx, heightPx = hPx, density = dm.density,
                 sizeClass = SizeClass.forDp(size.width, size.height), month = month, today = today, style = style,
-                eventCounts = content.eventCounts, agenda = if (note != null && !account.connected) emptyList() else content.agenda,
+                eventCounts = content.eventCounts, agenda = if (calendarReady) content.agenda else emptyList(),
+                journal = content.journal, memory = content.memory,
                 note = note, emptyAgendaText = context.getString(R.string.agenda_empty), maxBitmapPixels = maxPixels,
             )
             val result = renderLock.withLock { graph.renderer.render(spec) }
@@ -111,14 +115,13 @@ object WidgetUpdater {
             for (c in 0 until 7) {
                 val date = grid.cellAt(r, c).date
                 val cellId = WidgetIds.cells[r][c]
-                val intent = Intent(context, DayEventsActivity::class.java)
-                    .setData(Uri.parse("papercalendar://day/$date"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                rv.setOnClickPendingIntent(cellId, activity(context, id, intent))
+                rv.setOnClickPendingIntent(cellId, activity(context, id, dayIntent(context, date)))
                 val n = content.eventCounts[date] ?: 0
                 rv.setContentDescription(
                     cellId,
-                    date.format(dateFormat) + if (n > 0) context.resources.getQuantityString(R.plurals.events_count, n, n) else "",
+                    date.format(dateFormat) +
+                        (if (n > 0) context.resources.getQuantityString(R.plurals.events_count, n, n) else "") +
+                        (if (content.journal.containsKey(date)) context.getString(R.string.has_journal) else ""),
                 )
             }
         }
@@ -148,8 +151,25 @@ object WidgetUpdater {
             }
             else -> rv.setViewVisibility(R.id.agenda_zone, View.GONE)
         }
+
+        // "A month ago…" reopens that journal page.
+        val memoryArea = layout.memoryArea
+        val memory = content.memory
+        if (memoryArea != null && memory != null) {
+            rv.setViewVisibility(R.id.memory_zone, View.VISIBLE)
+            pad(rv, R.id.memory_zone, memoryArea, layout)
+            rv.setOnClickPendingIntent(R.id.memory_hit, activity(context, id, dayIntent(context, memory.date)))
+            rv.setContentDescription(R.id.memory_hit, "${memory.label}: ${memory.text}")
+        } else {
+            rv.setViewVisibility(R.id.memory_zone, View.GONE)
+        }
         return rv
     }
+
+    private fun dayIntent(context: Context, date: LocalDate): Intent =
+        Intent(context, DayEventsActivity::class.java)
+            .setData(Uri.parse("papercalendar://day/$date"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
     private fun pad(rv: RemoteViews, viewId: Int, r: RectF, l: HitLayout) {
         rv.setViewPadding(

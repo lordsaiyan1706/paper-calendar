@@ -11,6 +11,9 @@ import com.papercalendar.data.settings.SettingsRepository
 import com.papercalendar.data.settings.SyncProblem
 import com.papercalendar.model.CalendarEvent
 import com.papercalendar.model.CalendarInfo
+import com.papercalendar.model.CalendarSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.IOException
@@ -22,6 +25,7 @@ import java.time.ZoneId
 
 class EventRepository(
     private val db: AppDatabase,
+    private val device: DeviceCalendarSource,
     private val api: CalendarApi,
     private val auth: GoogleAuth,
     private val settings: SettingsRepository,
@@ -44,13 +48,44 @@ class EventRepository(
         data object NeedsConsent : SyncOutcome
         data class Failed(val retryable: Boolean) : SyncOutcome
         data object NotConnected : SyncOutcome
+        data object PermissionRequired : SyncOutcome
     }
 
     /**
      * Refreshes the calendar list and the events of [from]..[to] (inclusive months) for every
      * selected calendar, replacing that window of the cache. One retry on a rejected token.
      */
-    suspend fun sync(from: YearMonth, to: YearMonth, zone: ZoneId = ZoneId.systemDefault()): SyncOutcome {
+    suspend fun sync(from: YearMonth, to: YearMonth, zone: ZoneId = ZoneId.systemDefault()): SyncOutcome =
+        when (settings.currentAccount().source) {
+            CalendarSource.DEVICE -> syncDevice(from, to, zone)
+            CalendarSource.GOOGLE -> syncGoogle(from, to, zone)
+        }
+
+    private suspend fun syncDevice(from: YearMonth, to: YearMonth, zone: ZoneId): SyncOutcome {
+        if (!device.hasPermission()) {
+            settings.setDevicePermission(false)
+            settings.setSyncResult(SyncProblem.PERMISSION_REQUIRED)
+            return SyncOutcome.PermissionRequired
+        }
+        settings.setDevicePermission(true)
+        withContext(Dispatchers.IO) {
+            val existing = db.calendars().all().associateBy { it.id }
+            val calendars = device.calendars(existing)
+            val ids = calendars.map { it.id }
+            db.calendars().upsert(calendars)
+            db.calendars().deleteOthers(ids)
+            db.events().deleteCalendarsExcept(ids)
+            val start = from.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = to.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val selected = calendars.filter { it.selected }.map { it.id }.toSet()
+            val events = device.events(selected, start, end, zone).groupBy { it.calendarId }
+            for (cal in calendars) db.events().replaceRange(cal.id, start, end, events[cal.id].orEmpty())
+        }
+        settings.setSyncResult(SyncProblem.NONE, from, to)
+        return SyncOutcome.Success
+    }
+
+    private suspend fun syncGoogle(from: YearMonth, to: YearMonth, zone: ZoneId): SyncOutcome {
         if (!settings.currentAccount().connected) return SyncOutcome.NotConnected
         var attempt = 0
         while (true) {

@@ -3,6 +3,9 @@ package com.papercalendar.widget
 import android.text.format.DateFormat
 import android.content.Context
 import com.papercalendar.data.EventRepository
+import com.papercalendar.data.JournalRepository
+import com.papercalendar.model.Memory
+import com.papercalendar.model.Mood
 import com.papercalendar.model.CalendarEvent
 import com.papercalendar.render.AgendaLine
 import java.time.LocalDate
@@ -15,9 +18,14 @@ class WidgetContent(
     val eventCounts: Map<LocalDate, Int>,
     val agenda: List<AgendaLine>,
     val agendaEvents: List<CalendarEvent>,
+    val journal: Map<LocalDate, Mood?> = emptyMap(),
+    val memory: Memory? = null,
 ) {
     companion object {
-        suspend fun load(context: Context, repo: EventRepository, month: YearMonth, today: LocalDate): WidgetContent {
+        suspend fun load(
+            context: Context, repo: EventRepository, month: YearMonth, today: LocalDate,
+            journal: JournalRepository? = null,
+        ): WidgetContent {
             val zone = ZoneId.systemDefault()
             // Grid spans up to a week either side of the month.
             val gridFrom = month.atDay(1).minusDays(7)
@@ -41,7 +49,11 @@ class WidgetContent(
                 }
                 AgendaLine(day, e.title, time)
             }
-            return WidgetContent(counts, lines, upcoming.map { it.first })
+            return WidgetContent(
+                counts, lines, upcoming.map { it.first },
+                journal = journal?.marks(gridFrom, gridTo).orEmpty(),
+                memory = journal?.memory(today),
+            )
         }
     }
 }

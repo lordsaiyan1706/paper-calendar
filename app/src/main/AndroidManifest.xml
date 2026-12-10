@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Phone calendars (read-only): the default event source, no sign-in needed. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Evening journal reminder (Android 13+ asks the user). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Package visibility: to prefer Google Calendar for deep links when it is installed. -->
     <queries>
@@ -45,6 +49,7 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity="com.papercalendar.day"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.PaperCalendar.Sheet" />
 
         <receiver android:name=".widget.SmallPaperWidget" android:exported="false" android:label="Paper calendar · small">
@@ -59,6 +64,8 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_large" />
         </receiver>
+
+        <receiver android:name=".journal.ReminderReceiver" android:exported="false" />
 
         <receiver android:name=".widget.DayChangeReceiver" android:exported="false">
             <intent-filter>

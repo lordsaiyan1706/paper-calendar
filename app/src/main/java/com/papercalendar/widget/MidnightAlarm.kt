@@ -38,6 +38,8 @@ class DayChangeReceiver : BroadcastReceiver() {
         launchAsync {
             WidgetUpdater.updateAll(context)
             MidnightAlarm.schedule(context)
+            // Alarms don't survive reboots or clock changes; the evening reminder must be re-armed too.
+            com.papercalendar.journal.ReminderScheduler.schedule(context)
         }
     }
 }

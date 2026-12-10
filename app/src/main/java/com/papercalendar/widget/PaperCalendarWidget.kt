@@ -56,7 +56,7 @@ abstract class PaperCalendarWidget : AppWidgetProvider() {
                     // Fetch events for months outside the cached window.
                     val account = settings.currentAccount()
                     if (account.connected && (account.syncedFrom == null || month < account.syncedFrom || month > account.syncedTo)) {
-                        SyncWorker.syncNow(context, month)
+                        SyncWorker.syncNow(context, month, needsNetwork = account.source == com.papercalendar.model.CalendarSource.GOOGLE)
                     }
                 }
             }

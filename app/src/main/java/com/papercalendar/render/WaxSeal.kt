@@ -21,7 +21,14 @@ import kotlin.math.sin
  */
 object WaxSeal {
 
-    fun draw(c: Canvas, cx: Float, cy: Float, r: Float, base: Int, seed: Long) {
+    /** What is pressed into the seal. */
+    sealed interface Emblem {
+        data object Sprig : Emblem
+        /** A simple face; [curve] +1 = broad smile … -1 = frown (mood stamps). */
+        data class Face(val curve: Float) : Emblem
+    }
+
+    fun draw(c: Canvas, cx: Float, cy: Float, r: Float, base: Int, seed: Long, emblem: Emblem = Emblem.Sprig) {
         val rnd = Random(seed)
         val outline = blobPath(cx, cy, r, rnd)
 
@@ -84,9 +91,12 @@ object WaxSeal {
             emboss(c, r * 0.022f, base) { p -> c.drawCircle(bx, by, r * 0.035f, p) }
         }
 
-        // Botanical sprig engraving.
-        val sprig = sprigPath(cx, cy + ir * 0.04f, ir * 0.62f)
-        emboss(c, r * 0.022f, base) { p -> c.drawPath(sprig, p) }
+        // The engraving.
+        val engraving = when (emblem) {
+            Emblem.Sprig -> sprigPath(cx, cy + ir * 0.04f, ir * 0.62f)
+            is Emblem.Face -> facePath(cx, cy, ir * 0.62f, emblem.curve)
+        }
+        emboss(c, max(0.4f, r * 0.022f), base) { p -> c.drawPath(engraving, p) }
 
         // Subtle surface sheen and tiny wax imperfections.
         val speck = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -140,6 +150,25 @@ object WaxSeal {
         if (d > PI) d -= (2 * PI).toFloat()
         if (d < -PI) d += (2 * PI).toFloat()
         return d
+    }
+
+    private fun facePath(cx: Float, cy: Float, s: Float, curve: Float): Path {
+        val p = Path()
+        val eyeR = s * 0.12f
+        p.addCircle(cx - s * 0.38f, cy - s * 0.22f, eyeR, Path.Direction.CW)
+        p.addCircle(cx + s * 0.38f, cy - s * 0.22f, eyeR, Path.Direction.CW)
+        // Mouth: a filled crescent whose bend follows the mood.
+        val y = cy + s * 0.38f - curve * s * 0.12f
+        val bend = curve * s * 0.42f
+        val half = s * 0.5f
+        val t = s * 0.11f
+        p.moveTo(cx - half, y)
+        p.quadTo(cx, y + bend * 2f, cx + half, y)
+        p.quadTo(cx, y + bend * 2f + t * 2f, cx - half, y)
+        p.close()
+        // Mouth corners so a flat mouth still has thickness.
+        if (kotlin.math.abs(curve) < 0.2f) p.addRect(cx - half, y - t * 0.5f, cx + half, y + t * 0.5f, Path.Direction.CW)
+        return p
     }
 
     /** A gently curved stem with alternating leaves. Filled outlines; s = half height. */

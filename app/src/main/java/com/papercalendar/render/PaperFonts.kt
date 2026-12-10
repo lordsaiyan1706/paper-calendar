@@ -47,6 +47,9 @@ class PaperFonts(private val context: Context) {
         }
     )
 
+    /** Casual handwriting for journal text – readable at small sizes, unlike the display scripts. */
+    fun handwriting(): Typeface = load(R.font.caveat_medium)
+
     fun bodySerif(): Typeface = load(R.font.lora_regular)
     fun label(): Typeface = load(R.font.dm_sans_medium)
 }

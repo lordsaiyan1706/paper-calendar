@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.papercalendar.model.CalendarSource
 import com.papercalendar.model.EventMarker
 import com.papercalendar.model.HeadingFont
 import com.papercalendar.model.NumeralFont
@@ -26,9 +27,12 @@ import java.time.YearMonth
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "paper_calendar")
 
-enum class SyncProblem { NONE, AUTH_REQUIRED, NETWORK, SERVER }
+enum class SyncProblem { NONE, AUTH_REQUIRED, NETWORK, SERVER, PERMISSION_REQUIRED }
 
 data class AccountState(
+    /** Where events come from. Phone calendars need no sign-in and include Google Calendar if it syncs to the phone. */
+    val source: CalendarSource = CalendarSource.DEVICE,
+    /** Google: signed in. Phone: calendar permission granted (refreshed by the app). */
     val connected: Boolean = false,
     val email: String? = null,
     val lastSyncMillis: Long = 0L,
@@ -55,6 +59,12 @@ class SettingsRepository(private val context: Context) {
         val showAgenda = booleanPreferencesKey("show_agenda")
         val texture = floatPreferencesKey("texture")
 
+        val showJournalMarks = booleanPreferencesKey("show_journal_marks")
+        val showMemories = booleanPreferencesKey("show_memories")
+        val source = stringPreferencesKey("calendar_source")
+        val devicePermission = booleanPreferencesKey("device_permission")
+        val reminderOn = booleanPreferencesKey("reminder_on")
+        val reminderMinutes = intPreferencesKey("reminder_minutes")
         val connected = booleanPreferencesKey("connected")
         val email = stringPreferencesKey("email")
         val lastSync = longPreferencesKey("last_sync")
@@ -84,6 +94,8 @@ class SettingsRepository(private val context: Context) {
             showYear = p[K.showYear] ?: d.showYear,
             showEventIndicators = p[K.showIndicators] ?: d.showEventIndicators,
             showAgenda = p[K.showAgenda] ?: d.showAgenda,
+            showJournalMarks = p[K.showJournalMarks] ?: d.showJournalMarks,
+            showMemories = p[K.showMemories] ?: d.showMemories,
             textureIntensity = p[K.texture] ?: d.textureIntensity,
         )
     }
@@ -104,6 +116,8 @@ class SettingsRepository(private val context: Context) {
             p[K.showYear] = s.showYear
             p[K.showIndicators] = s.showEventIndicators
             p[K.showAgenda] = s.showAgenda
+            p[K.showJournalMarks] = s.showJournalMarks
+            p[K.showMemories] = s.showMemories
             p[K.texture] = s.textureIntensity.coerceIn(0f, 1f)
         }
     }
@@ -117,14 +131,17 @@ class SettingsRepository(private val context: Context) {
             eventMarker = p.enum(K.marker, d.eventMarker), showScript = p[K.showScript] ?: d.showScript,
             showYear = p[K.showYear] ?: d.showYear, showEventIndicators = p[K.showIndicators] ?: d.showEventIndicators,
             showAgenda = p[K.showAgenda] ?: d.showAgenda, textureIntensity = p[K.texture] ?: d.textureIntensity,
+            showJournalMarks = p[K.showJournalMarks] ?: d.showJournalMarks, showMemories = p[K.showMemories] ?: d.showMemories,
         )
     }
 
     // ---- Account & sync status ---------------------------------------------------------------
 
     val account: Flow<AccountState> = store.data.map { p ->
+        val source = p.enum(K.source, CalendarSource.DEVICE)
         AccountState(
-            connected = p[K.connected] ?: false,
+            source = source,
+            connected = if (source == CalendarSource.DEVICE) p[K.devicePermission] ?: false else p[K.connected] ?: false,
             email = p[K.email],
             lastSyncMillis = p[K.lastSync] ?: 0L,
             problem = p.enum(K.problem, SyncProblem.NONE),
@@ -139,6 +156,31 @@ class SettingsRepository(private val context: Context) {
         p[K.connected] = true
         if (email != null) p[K.email] = email
         p[K.problem] = SyncProblem.NONE.name
+    }
+
+    suspend fun setSource(source: CalendarSource) = store.edit { p ->
+        p[K.source] = source.name
+        p.remove(K.lastSync); p.remove(K.syncedFrom); p.remove(K.syncedTo)
+        p[K.problem] = SyncProblem.NONE.name
+    }
+
+    suspend fun setDevicePermission(granted: Boolean) = store.edit { p ->
+        p[K.devicePermission] = granted
+        if (granted && p[K.problem] == SyncProblem.PERMISSION_REQUIRED.name) p[K.problem] = SyncProblem.NONE.name
+    }
+
+    // ---- Evening reminder ------------------------------------------------------------------------
+
+    data class Reminder(val enabled: Boolean = false, val minuteOfDay: Int = 21 * 60)
+
+    val reminder: Flow<Reminder> = store.data.map { p ->
+        Reminder(p[K.reminderOn] ?: false, p[K.reminderMinutes] ?: 21 * 60)
+    }
+
+    suspend fun currentReminder(): Reminder = reminder.first()
+
+    suspend fun setReminder(enabled: Boolean, minuteOfDay: Int) = store.edit { p ->
+        p[K.reminderOn] = enabled; p[K.reminderMinutes] = minuteOfDay
     }
 
     suspend fun setDisconnected() = store.edit { p ->

@@ -133,6 +133,28 @@ object InkMarks {
         c.drawPath(path, pen(color, width))
     }
 
+    /** A tiny hand-drawn five-stroke star: "I wrote on this day". */
+    fun star(c: Canvas, cx: Float, cy: Float, r: Float, width: Float, color: Int, rnd: Random) {
+        val paint = pen(color.withAlpha(0.9f), width)
+        val rot = rnd.range(-0.3f, 0.3f)
+        for (i in 0 until 5) {
+            val a = rot + (i * 2 * PI / 5).toFloat() - (PI / 2).toFloat()
+            val len = r * rnd.range(0.8f, 1.1f)
+            c.drawLine(cx, cy, cx + cos(a) * len, cy + sin(a) * len, paint)
+        }
+    }
+
+    /** A wax drop the size of a full stop, in the day's mood colour. */
+    fun waxDot(c: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = android.graphics.RadialGradient(
+            cx - r * 0.35f, cy - r * 0.4f, r * 1.5f,
+            intArrayOf(color.shade(0.35f), color, color.shade(-0.35f)), floatArrayOf(0f, 0.45f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+        c.drawCircle(cx, cy, r, p)
+    }
+
     fun chevron(c: Canvas, cx: Float, cy: Float, size: Float, left: Boolean, width: Float, color: Int) {
         val d = if (left) 1f else -1f
         val path = Path().apply {

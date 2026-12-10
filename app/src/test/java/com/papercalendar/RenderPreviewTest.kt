@@ -9,6 +9,8 @@ import android.graphics.Shader
 import androidx.test.core.app.ApplicationProvider
 import com.papercalendar.model.*
 import com.papercalendar.render.AgendaLine
+import com.papercalendar.model.Memory
+import com.papercalendar.model.Mood
 import com.papercalendar.render.PaperRenderer
 import com.papercalendar.render.RenderSpec
 import com.papercalendar.render.SizeClass
@@ -46,12 +48,19 @@ class RenderPreviewTest {
         AgendaLine(LocalDate.of(2026, 12, 25), "Christmas Day", "All day"),
     )
 
+    private val journal = mapOf<LocalDate, Mood?>(
+        LocalDate.of(2026, 12, 1) to null, LocalDate.of(2026, 12, 2) to Mood.CONTENT, LocalDate.of(2026, 12, 4) to null,
+        LocalDate.of(2026, 12, 5) to Mood.JOYFUL, LocalDate.of(2026, 12, 6) to Mood.LOW, LocalDate.of(2026, 12, 7) to null,
+        LocalDate.of(2026, 12, 8) to Mood.CONTENT, LocalDate.of(2026, 12, 9) to Mood.JOYFUL,
+    )
+    private val memory = Memory(LocalDate.of(2026, 11, 9), "A month ago", "Long walk by the river with Maa")
+
     private fun render(name: String, wDp: Int, hDp: Int, style: WidgetStyle = WidgetStyle(), month: YearMonth = YearMonth.of(2026, 12)) {
         val d = 3f
         val spec = RenderSpec(
             widthPx = (wDp * d).toInt(), heightPx = (hDp * d).toInt(), density = d,
             sizeClass = SizeClass.forDp(wDp.toFloat(), hDp.toFloat()), month = month, today = today,
-            style = style, eventCounts = events, agenda = agenda,
+            style = style, eventCounts = events, agenda = agenda, journal = journal, memory = memory,
         )
         val result = PaperRenderer(ctx).render(spec)
         // Composite onto a muted "wallpaper" so shadows and torn edges are visible.
@@ -83,7 +92,7 @@ class RenderPreviewTest {
     }
 
     @Test fun medium() = render("medium", 300, 330)
-    @Test fun large() = render("large", 320, 520)
+    @Test fun large() = render("large", 320, 560)
     @Test fun small() = render("small", 180, 180)
     @Test fun september() = render("september", 300, 360, month = YearMonth.of(2024, 9))
     @Test fun variants() {
